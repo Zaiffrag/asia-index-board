@@ -1,0 +1,715 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Trading Ops Dashboard</title>
+<style>body{margin:0}[hidden]{display:none!important}</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* Layout: a trading-desk console. Clock bar on top, a strip of seven live market tiles,
+   then corporate actions (wide) beside STI close + holidays (narrow). Dark by design. */
+:root{
+  color-scheme:dark;
+  --ink:#0b1118;          /* page ground */
+  --panel:#111a24;        /* raised surfaces */
+  --panel-2:#162230;      /* inputs, rows on hover */
+  --line:#223142;         /* hairlines */
+  --fg:#e7edf3;           /* primary text */
+  --muted:#8796a8;        /* secondary text */
+  --faint:#5a6a7d;        /* tertiary text */
+  --accent:#9db4ff;       /* UI accent: links, focus, selected */
+  --accent-ink:#0b1118;
+  --open:#3fd492; --soon:#ffb547; --lunch:#5ec8ef; --after:#c194ff; --closed:#4f5e70; --holiday:#ff7d93;
+  --div:#ffd27a; --ent:#86e3c8; --rights:#ff9fb4;
+  --f-display:"Archivo","Arial Narrow",system-ui,sans-serif;
+  --f-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SFMono-Regular",Menlo,monospace;
+  --r:10px;
+}
+*{box-sizing:border-box}
+body{background:var(--ink);color:var(--fg);font-family:var(--f-body);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1440px;margin:0 auto;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:grid;gap:18px}
+.num,.mono{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.eyebrow{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:600}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+a{color:var(--accent)}
+
+/* ---------- top bar ---------- */
+.top{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:14px 28px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.brand{display:grid;gap:2px;min-width:0}
+.brand h1{margin:0;font-family:var(--f-display);font-stretch:118%;font-weight:700;font-size:15px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.brand .date{font-family:var(--f-display);font-size:22px;font-weight:600;font-stretch:105%;text-wrap:balance}
+.clock{display:flex;align-items:baseline;gap:10px;font-family:var(--f-display);font-stretch:112%;font-variant-numeric:tabular-nums;line-height:1}
+.clock .hms{font-size:clamp(44px,7vw,76px);font-weight:600;letter-spacing:-.01em}
+.clock .hms .sec{color:var(--muted)}
+.clock .ampm{font-size:clamp(18px,2.2vw,26px);font-weight:700;color:var(--accent);letter-spacing:.06em}
+.clock .tz{font-family:var(--f-body);font-size:12px;color:var(--faint);letter-spacing:.08em;text-transform:uppercase;align-self:flex-start;margin-top:6px}
+.datastat{display:grid;justify-items:end;gap:6px;font-size:12px;color:var(--muted)}
+.btn{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel-2);border-radius:8px;padding:7px 12px;font-size:13px;font-weight:500;transition:border-color .15s,background .15s}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:600}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn[disabled]{opacity:.55;cursor:default;filter:none}
+.btn svg{width:15px;height:15px}
+.spin{animation:spin 1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* ---------- market tiles ---------- */
+.markets{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:10px}
+.mkt{--c:var(--closed);background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:12px 12px 10px;display:grid;gap:8px;position:relative;overflow:hidden;min-width:0}
+.mkt::before{content:"";position:absolute;inset:0 0 auto 0;height:3px;background:var(--c)}
+.mkt .hd{display:grid;gap:1px;min-width:0}
+.mkt .code{font-family:var(--f-display);font-stretch:115%;font-weight:700;font-size:18px;letter-spacing:.04em}
+.mkt .city{font-size:11px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--c);white-space:nowrap}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--c);box-shadow:0 0 0 3px color-mix(in srgb,var(--c) 22%,transparent)}
+.mkt.live .pill::before{animation:pulse 2s ease-in-out infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 6px color-mix(in srgb,var(--c) 0%,transparent)}}
+.mkt .sub{font-size:12px;color:var(--muted);min-height:2.9em}
+.mkt .sub b{color:var(--fg);font-weight:500;font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.tl{position:relative;height:6px;border-radius:3px;background:var(--panel-2)}
+.tl i{position:absolute;top:0;bottom:0;border-radius:3px}
+.tl .now{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--fg);border-radius:1px}
+.tl-lbl{display:flex;justify-content:space-between;gap:4px;font-size:10px;color:var(--faint);font-family:var(--f-mono);min-width:0}
+.mkt[data-state=open]{--c:var(--open)} .mkt[data-state=soon]{--c:var(--soon)} .mkt[data-state=pre]{--c:var(--soon)}
+.mkt[data-state=lunch]{--c:var(--lunch)} .mkt[data-state=after]{--c:var(--after)} .mkt[data-state=holiday]{--c:var(--holiday)}
+.mkt[data-state=auction]{--c:var(--soon)}
+.mkt{transition:background-color .4s,border-color .4s}
+.mkt[data-state=open],.mkt.live[data-state=soon]{background:color-mix(in srgb,var(--open) 13%,var(--panel));border-color:color-mix(in srgb,var(--open) 45%,var(--line))}
+.mkt[data-state=lunch]{background:color-mix(in srgb,var(--lunch) 13%,var(--panel));border-color:color-mix(in srgb,var(--lunch) 45%,var(--line))}
+
+/* ---------- main grid ---------- */
+.main{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:18px;align-items:start}
+.side{display:grid;gap:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);min-width:0}
+.card-hd{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid var(--line)}
+.card-hd h2{margin:0;font-family:var(--f-display);font-stretch:108%;font-size:17px;font-weight:650;text-wrap:balance}
+.card-bd{padding:14px 16px}
+
+/* corporate actions */
+.datenav{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.icon-btn{width:32px;height:32px;display:inline-grid;place-items:center;border:1px solid var(--line);background:var(--panel-2);border-radius:8px}
+.icon-btn:hover{border-color:var(--accent)}
+.icon-btn svg{width:16px;height:16px}
+input[type=date]{font:inherit;font-family:var(--f-mono);color:var(--fg);background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:5px 8px;height:32px}
+.filters{display:flex;flex-wrap:wrap;gap:6px;padding:12px 16px 0}
+.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:4px 11px;font-size:12px;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
+.chip .n{font-family:var(--f-mono);color:var(--faint)}
+.chip[aria-pressed=true]{background:var(--panel-2);color:var(--fg);border-color:var(--accent)}
+.chip[aria-pressed=true] .n{color:var(--accent)}
+.ca-sum{padding:10px 16px 0;font-size:13px;color:var(--muted)}
+.ca-sum strong{color:var(--fg);font-weight:600}
+.tbl-wrap{overflow-x:auto;padding:8px 0 4px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:var(--faint);font-weight:600;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:11px 12px;border-bottom:1px solid color-mix(in srgb,var(--line) 70%,transparent);vertical-align:top}
+tbody tr:hover td{background:color-mix(in srgb,var(--panel-2) 60%,transparent)}
+th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
+.ctr{font-weight:600;min-width:180px}
+.ctr small{display:block;font-weight:400;color:var(--faint);font-size:11px;margin-top:2px}
+.tag{display:inline-block;font-size:10px;letter-spacing:.06em;text-transform:uppercase;border:1px solid var(--line);border-radius:4px;padding:0 5px;color:var(--muted);margin-left:6px;vertical-align:1px;font-weight:500}
+.type{display:inline-flex;font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;padding:3px 8px;border-radius:5px;white-space:nowrap;color:var(--t);background:color-mix(in srgb,var(--t) 14%,transparent)}
+.type.DIVIDEND{--t:var(--div)} .type.ENTITLEMENT{--t:var(--ent)} .type.RIGHTS{--t:var(--rights)}
+.part{min-width:190px}
+.part .amt{font-family:var(--f-mono);font-variant-numeric:tabular-nums;font-size:16px;font-weight:600;color:var(--fg);white-space:nowrap}
+.part .amt .ccy{font-size:12px;color:var(--muted);font-weight:500;margin-right:4px}
+.part .per{display:block;font-size:12px;color:var(--muted)}
+.dt{font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap;color:var(--muted)}
+.dt.ex{color:var(--fg)}
+.empty{padding:28px 16px;color:var(--muted);text-align:center;display:grid;gap:8px;justify-items:center}
+.empty strong{color:var(--fg);font-weight:600}
+.ca-ft{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;padding:10px 16px 14px;font-size:12px;color:var(--faint)}
+
+/* STI */
+.sti .big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sti .val{font-family:var(--f-display);font-stretch:108%;font-variant-numeric:tabular-nums;font-size:44px;font-weight:650;line-height:1.05;letter-spacing:-.01em;user-select:all;cursor:text}
+.sti .chg{font-family:var(--f-mono);font-size:13px;font-weight:500}
+.up{color:var(--open)} .down{color:var(--holiday)}
+.sti .meta{font-size:12px;color:var(--muted);margin-top:4px}
+.sti .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:14px;flex-wrap:wrap}
+.spark{width:100%;height:46px;margin-top:12px;display:block}
+.warn{margin-top:12px;font-size:12px;color:var(--soon);border:1px solid color-mix(in srgb,var(--soon) 40%,transparent);background:color-mix(in srgb,var(--soon) 8%,transparent);border-radius:8px;padding:8px 10px}
+.copied{color:var(--open)!important;border-color:var(--open)!important}
+
+/* holidays */
+.hol-group{display:grid;gap:6px}
+.hol-group + .hol-group{margin-top:14px}
+.hol{display:grid;grid-template-columns:54px minmax(0,1fr);gap:2px 10px;align-items:baseline;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--c) 9%,transparent);border-left:3px solid var(--c)}
+.hol.closed{--c:var(--holiday)} .hol.half{--c:var(--soon)}
+.hol .x{font-family:var(--f-display);font-stretch:112%;font-weight:700;font-size:13px;letter-spacing:.04em}
+.hol .nm{font-weight:500}
+.hol .ex{grid-column:2;font-size:11px;color:var(--muted)}
+.openlist{display:flex;flex-wrap:wrap;gap:5px}
+.openlist span{font-family:var(--f-display);font-stretch:112%;font-weight:600;font-size:12px;letter-spacing:.04em;padding:3px 7px;border-radius:5px;background:var(--panel-2);color:var(--muted)}
+.foot{font-size:11px;color:var(--faint);margin-top:14px;line-height:1.5}
+
+/* ---------- tabs ---------- */
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-top:-6px}
+.tab{border:0;background:none;padding:9px 14px;font-family:var(--f-display);font-stretch:108%;font-weight:600;font-size:14px;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;align-items:center;gap:8px}
+.tab:hover{color:var(--fg)}
+.tab[aria-selected=true]{color:var(--fg);border-bottom-color:var(--accent)}
+.tab .badge{font-family:var(--f-mono);font-size:11px;font-weight:600;background:var(--accent);color:var(--accent-ink);border-radius:999px;padding:1px 7px}
+.tabpane{display:grid;gap:18px}
+.tabpane[hidden]{display:none}
+
+/* ---------- announcements ---------- */
+.ann{--c-dist:var(--div);--c-nav:var(--lunch);--c-fin:var(--ent);--c-doc:var(--after);--c-corp:var(--rights);--c-list:var(--open)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;background:var(--panel-2);color:var(--muted);font-size:12px;padding:6px 10px;border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.to{color:var(--faint);font-size:12px}
+.frow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:12px 16px 0}
+.flbl{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:600;width:64px;flex:none}
+.chip .dot{width:7px;height:7px;border-radius:50%;background:var(--t)}
+.chip:hover{border-color:var(--accent)}
+.ann-sum{padding:12px 16px 0;font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center}
+.ann-sum strong{color:var(--fg);font-weight:600}
+.ann-sum label{display:inline-flex;gap:6px;align-items:center;font-size:12px;cursor:pointer}
+.ann-sum input[type=search]{font:inherit;font-size:13px;color:var(--fg);background:var(--panel-2);border:1px solid var(--line);border-radius:8px;padding:5px 8px;height:32px;width:220px;max-width:100%}
+tr.day td{background:var(--ink);font-family:var(--f-display);font-stretch:108%;font-weight:600;font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding-top:8px;padding-bottom:8px}
+tr.day td span{font-family:var(--f-mono);color:var(--faint);letter-spacing:0;text-transform:none;font-weight:400;margin-left:8px}
+tr.day:hover td{background:var(--ink)}
+.tm{font-family:var(--f-mono);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ann .ctr .code{font-family:var(--f-mono);font-size:12px;font-weight:500;color:var(--accent);margin-right:6px}
+.iss{color:var(--muted);white-space:nowrap}
+.ttl{min-width:240px}
+.ttl a{color:var(--fg);text-decoration:none}
+.ttl a:hover{color:var(--accent)}
+.ttl .key{display:block;margin-top:3px;font-family:var(--f-mono);font-size:12px;color:var(--fg)}
+.ttl .key .ccy{color:var(--muted)}
+.ttl .src{display:block;margin-top:2px;font-size:11px;color:var(--faint)}
+.lnk a{display:inline-flex;font-size:12px;text-decoration:none;border:1px solid var(--line);border-radius:6px;padding:2px 7px;white-space:nowrap}
+.lnk a:hover{border-color:var(--accent)}
+.ann-warn{margin:12px 16px 0;font-size:12px;color:var(--soon);border:1px solid color-mix(in srgb,var(--soon) 40%,transparent);background:color-mix(in srgb,var(--soon) 8%,transparent);border-radius:8px;padding:8px 10px}
+
+@media (max-width:1180px){.markets{grid-template-columns:repeat(4,minmax(0,1fr))}.main{grid-template-columns:minmax(0,1fr)}.side{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}}
+@media (max-width:720px){.flbl{width:100%}.ann-sum input[type=search]{width:100%}.markets{grid-template-columns:repeat(2,minmax(0,1fr))}.top{align-items:flex-start}.datastat{justify-items:start}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head><body>
+<div class="wrap">
+  <header class="top">
+    <div class="brand">
+      <h1>Trading Ops Dashboard</h1>
+      <div class="date" id="today-label">—</div>
+    </div>
+    <div class="clock" aria-live="off" aria-label="Singapore time">
+      <span class="hms" id="clk-hms">--:--<span class="sec">:--</span></span>
+      <span class="ampm" id="clk-ampm">--</span>
+      <span class="tz">SGT</span>
+    </div>
+    <div class="datastat">
+      <button class="btn primary" id="refresh-btn" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+        <span id="refresh-lbl">Refresh data</span>
+      </button>
+      <span id="data-age">Loading SGX and STI data…</span>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Dashboard views">
+    <button class="tab" role="tab" id="tabbtn-desk" aria-controls="tab-desk" aria-selected="true" type="button">Desk</button>
+    <button class="tab" role="tab" id="tabbtn-ann" aria-controls="tab-ann" aria-selected="false" type="button">Announcements <span class="badge" id="ann-badge" hidden></span></button>
+  </nav>
+
+  <div class="tabpane" id="tab-desk" role="tabpanel" aria-labelledby="tabbtn-desk">
+  <section class="markets" id="markets" aria-label="Market sessions"></section>
+
+  <div class="main">
+    <section class="card" id="ca" aria-labelledby="ca-title">
+      <div class="card-hd">
+        <h2 id="ca-title">SGX corporate actions</h2>
+        <div class="datenav">
+          <button class="icon-btn" id="d-prev" type="button" aria-label="Previous day"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <input type="date" id="d-pick" aria-label="Ex-date">
+          <button class="icon-btn" id="d-next" type="button" aria-label="Next day"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 6l6 6-6 6"/></svg></button>
+          <button class="btn" id="d-today" type="button">Today</button>
+        </div>
+      </div>
+      <div class="filters" id="filters" role="group" aria-label="Filter by type"></div>
+      <div class="ca-sum" id="ca-sum"></div>
+      <div id="ca-body"></div>
+      <div class="ca-ft">
+        <span id="ca-src">Source: SGX corporate actions</span>
+        <span><button class="btn" id="ca-copy" type="button">Copy table</button> &nbsp;<a id="ca-link" href="https://www.sgx.com/stock-exchange/corporate-actions" target="_blank" rel="noopener">Open on SGX ↗</a></span>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="card sti" aria-labelledby="sti-title">
+        <div class="card-hd"><h2 id="sti-title">STI previous close</h2><span class="eyebrow">For PnL</span></div>
+        <div class="card-bd">
+          <div class="big"><span class="val" id="sti-val">—</span><span class="chg" id="sti-chg"></span></div>
+          <div class="meta" id="sti-meta">Waiting for data</div>
+          <svg class="spark" id="sti-spark" viewBox="0 0 300 46" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="row">
+            <span class="eyebrow" id="sti-range"></span>
+            <button class="btn primary" id="sti-copy" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+              <span>Copy</span>
+            </button>
+          </div>
+          <div class="warn" id="sti-warn" hidden></div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="hol-title">
+        <div class="card-hd"><h2 id="hol-title">Market holidays today</h2><span class="eyebrow" id="hol-date"></span></div>
+        <div class="card-bd" id="hol-body"></div>
+      </section>
+    </aside>
+  </div>
+  </div>
+
+  <div class="tabpane" id="tab-ann" role="tabpanel" aria-labelledby="tabbtn-ann" hidden>
+    <section class="card ann" aria-labelledby="ann-title">
+      <div class="card-hd">
+        <h2 id="ann-title">SGX ETF &amp; watchlist announcements</h2>
+        <div class="datenav">
+          <div class="seg" id="ann-presets" role="group" aria-label="Date range">
+            <button type="button" data-p="today">Today</button><button type="button" data-p="prev">Prev day</button><button type="button" data-p="7d">7 days</button><button type="button" data-p="30d">30 days</button>
+          </div>
+          <input type="date" id="ann-from" aria-label="From"><span class="to">to</span><input type="date" id="ann-to" aria-label="To">
+        </div>
+      </div>
+      <div class="ann-warn" id="ann-warn" hidden></div>
+      <div class="frow" id="ann-iss" role="group" aria-label="Filter by issuer"></div>
+      <div class="frow" id="ann-type" role="group" aria-label="Filter by type"></div>
+      <div class="ann-sum"><span id="ann-sum"></span>
+        <span style="display:inline-flex;gap:14px;flex-wrap:wrap"><label><input type="checkbox" id="ann-ga" checked> Include General Announcements</label><label><input type="checkbox" id="ann-nav"> Show NAV / NTA notices</label><label><input type="checkbox" id="ann-uh"> Show REIT unitholding &amp; buy-back notices</label></span>
+        <input type="search" id="ann-q" placeholder="Search counter or title" aria-label="Search announcements"></div>
+      <div id="ann-body"></div>
+      <div class="ca-ft">
+        <span id="ann-src">Source: SGX company announcements, read by the SGX refresh on your desk PC</span>
+        <span><button class="btn" id="ann-copy" type="button">Copy table</button> &nbsp;<a href="https://www.sgx.com/stock-exchange/company-announcements" target="_blank" rel="noopener">Open on SGX ↗</a></span>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+/* ======================= static reference data ======================= */
+const HOLIDAYS = {"SGX":[{"date":"2026-12-24","name":"Christmas Eve","type":"half","closes":"12:00"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve","type":"half","closes":"12:00"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-02-05","name":"Chinese New Year's Eve (est.)","type":"half","closes":"12:00"},{"date":"2027-02-08","name":"Chinese New Year (observed)","type":"closed"},{"date":"2027-03-10","name":"Hari Raya Puasa","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-05-17","name":"Hari Raya Haji","type":"closed"},{"date":"2027-05-20","name":"Vesak Day","type":"closed"},{"date":"2027-08-09","name":"National Day","type":"closed"},{"date":"2027-10-28","name":"Deepavali","type":"closed"},{"date":"2027-12-24","name":"Christmas Eve (est.)","type":"half","closes":"12:00"},{"date":"2027-12-31","name":"New Year's Eve (est.)","type":"half","closes":"12:00"}],"HKEX":[{"date":"2026-12-24","name":"Christmas Eve","type":"half","closes":"12:00"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve","type":"half","closes":"12:00"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-02-05","name":"Lunar New Year's Eve","type":"half","closes":"12:00"},{"date":"2027-02-08","name":"Third day of Lunar New Year","type":"closed"},{"date":"2027-02-09","name":"Fourth day of Lunar New Year","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-03-29","name":"Easter Monday","type":"closed"},{"date":"2027-04-05","name":"Ching Ming Festival","type":"closed"},{"date":"2027-05-13","name":"Birthday of the Buddha","type":"closed"},{"date":"2027-06-09","name":"Tuen Ng Festival","type":"closed"},{"date":"2027-07-01","name":"HKSAR Establishment Day","type":"closed"},{"date":"2027-09-16","name":"Day after Mid-Autumn Festival","type":"closed"},{"date":"2027-10-01","name":"National Day","type":"closed"},{"date":"2027-10-08","name":"Chung Yeung Festival","type":"closed"},{"date":"2027-12-24","name":"Christmas Eve","type":"half","closes":"12:00"},{"date":"2027-12-27","name":"First weekday after Christmas","type":"closed"},{"date":"2027-12-31","name":"New Year's Eve","type":"half","closes":"12:00"}],"NYSE":[{"date":"2026-11-26","name":"Thanksgiving Day","type":"closed"},{"date":"2026-11-27","name":"Day after Thanksgiving","type":"half","closes":"13:00"},{"date":"2026-12-24","name":"Christmas Eve","type":"half","closes":"13:00"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-01-18","name":"Martin Luther King Jr. Day","type":"closed"},{"date":"2027-02-15","name":"Washington's Birthday","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-05-31","name":"Memorial Day","type":"closed"},{"date":"2027-06-18","name":"Juneteenth (observed)","type":"closed"},{"date":"2027-07-05","name":"Independence Day (observed)","type":"closed"},{"date":"2027-09-06","name":"Labor Day","type":"closed"},{"date":"2027-11-25","name":"Thanksgiving Day","type":"closed"},{"date":"2027-11-26","name":"Day after Thanksgiving","type":"half","closes":"13:00"},{"date":"2027-12-24","name":"Christmas Day (observed)","type":"closed"}],"JPX":[{"date":"2026-12-31","name":"Year-end holiday","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-01-11","name":"Coming of Age Day","type":"closed"},{"date":"2027-02-11","name":"National Foundation Day","type":"closed"},{"date":"2027-02-23","name":"Emperor's Birthday","type":"closed"},{"date":"2027-03-22","name":"Vernal Equinox (observed)","type":"closed"},{"date":"2027-04-29","name":"Showa Day","type":"closed"},{"date":"2027-05-03","name":"Constitution Memorial Day","type":"closed"},{"date":"2027-05-04","name":"Greenery Day","type":"closed"},{"date":"2027-05-05","name":"Children's Day","type":"closed"},{"date":"2027-07-19","name":"Marine Day","type":"closed"},{"date":"2027-08-11","name":"Mountain Day","type":"closed"},{"date":"2027-09-20","name":"Respect for the Aged Day","type":"closed"},{"date":"2027-09-23","name":"Autumnal Equinox","type":"closed"},{"date":"2027-10-11","name":"Sports Day","type":"closed"},{"date":"2027-11-03","name":"Culture Day","type":"closed"},{"date":"2027-11-23","name":"Labor Thanksgiving Day","type":"closed"},{"date":"2027-12-31","name":"Year-end holiday","type":"closed"}],"ASX":[{"date":"2026-12-24","name":"Christmas Eve","type":"half","closes":"14:10"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-28","name":"Boxing Day","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve","type":"half","closes":"14:10"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-01-26","name":"Australia Day","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-03-29","name":"Easter Monday","type":"closed"},{"date":"2027-06-14","name":"King's Birthday","type":"closed"},{"date":"2027-12-24","name":"Christmas Eve","type":"half","closes":"14:10"},{"date":"2027-12-27","name":"Christmas Day (observed)","type":"closed"},{"date":"2027-12-28","name":"Boxing Day (observed)","type":"closed"},{"date":"2027-12-31","name":"New Year's Eve","type":"half","closes":"14:10"}],"SSE":[{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-02-05","name":"Spring Festival","type":"closed"},{"date":"2027-02-08","name":"Spring Festival","type":"closed"},{"date":"2027-02-09","name":"Spring Festival","type":"closed"},{"date":"2027-02-10","name":"Spring Festival","type":"closed"},{"date":"2027-02-11","name":"Spring Festival","type":"closed"},{"date":"2027-02-12","name":"Spring Festival","type":"closed"},{"date":"2027-04-05","name":"Qingming Festival","type":"closed"},{"date":"2027-05-03","name":"Labour Day","type":"closed"},{"date":"2027-05-04","name":"Labour Day","type":"closed"},{"date":"2027-05-05","name":"Labour Day","type":"closed"},{"date":"2027-06-09","name":"Dragon Boat Festival","type":"closed"},{"date":"2027-09-15","name":"Mid-Autumn Festival","type":"closed"},{"date":"2027-10-01","name":"National Day","type":"closed"},{"date":"2027-10-04","name":"National Day","type":"closed"},{"date":"2027-10-05","name":"National Day","type":"closed"},{"date":"2027-10-06","name":"National Day","type":"closed"},{"date":"2027-10-07","name":"National Day","type":"closed"}],"LSE":[{"date":"2026-12-24","name":"Christmas Eve","type":"half","closes":"12:30"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-28","name":"Boxing Day (observed)","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve","type":"half","closes":"12:30"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-03-29","name":"Easter Monday","type":"closed"},{"date":"2027-05-03","name":"Early May Bank Holiday","type":"closed"},{"date":"2027-05-31","name":"Spring Bank Holiday","type":"closed"},{"date":"2027-08-30","name":"Summer Bank Holiday","type":"closed"},{"date":"2027-12-24","name":"Christmas Eve","type":"half","closes":"12:30"},{"date":"2027-12-27","name":"Christmas Day (observed)","type":"closed"},{"date":"2027-12-28","name":"Boxing Day (observed)","type":"closed"},{"date":"2027-12-31","name":"New Year's Eve","type":"half","closes":"12:30"}],"LME":[{"date":"2026-12-24","name":"Christmas Eve (Ring closes early)","type":"half","closes":"14:40"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-28","name":"Boxing Day","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve (Ring closes early)","type":"half","closes":"14:40"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-03-29","name":"Easter Monday","type":"closed"},{"date":"2027-05-03","name":"Early May Bank Holiday","type":"closed"},{"date":"2027-05-31","name":"Spring Bank Holiday","type":"closed"},{"date":"2027-08-30","name":"Summer Bank Holiday","type":"closed"},{"date":"2027-12-27","name":"Christmas Day (observed)","type":"closed"},{"date":"2027-12-28","name":"Boxing Day (observed)","type":"closed"}],"KRX":[{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-31","name":"Year-end closing day","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-02-08","name":"Seollal","type":"closed"},{"date":"2027-02-09","name":"Seollal (substitute)","type":"closed"},{"date":"2027-03-01","name":"Independence Movement Day","type":"closed"},{"date":"2027-05-03","name":"Labour Day (substitute)","type":"closed"},{"date":"2027-05-05","name":"Children's Day","type":"closed"},{"date":"2027-05-13","name":"Buddha's Birthday","type":"closed"},{"date":"2027-07-19","name":"Constitution Day (substitute)","type":"closed"},{"date":"2027-08-16","name":"Liberation Day (substitute)","type":"closed"},{"date":"2027-09-14","name":"Chuseok","type":"closed"},{"date":"2027-09-15","name":"Chuseok","type":"closed"},{"date":"2027-09-16","name":"Chuseok","type":"closed"},{"date":"2027-10-04","name":"National Foundation Day (substitute)","type":"closed"},{"date":"2027-10-11","name":"Hangeul Day (substitute)","type":"closed"},{"date":"2027-12-27","name":"Christmas (substitute, est.)","type":"closed"},{"date":"2027-12-31","name":"Year-end closing day (est.)","type":"closed"}],"KLSE":[{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-01-22","name":"Thaipusam (est.)","type":"closed"},{"date":"2027-02-01","name":"Federal Territory Day","type":"closed"},{"date":"2027-02-08","name":"Chinese New Year (observed, est.)","type":"closed"},{"date":"2027-03-10","name":"Hari Raya Aidilfitri (est.)","type":"closed"},{"date":"2027-03-11","name":"Hari Raya Aidilfitri (est.)","type":"closed"},{"date":"2027-05-17","name":"Hari Raya Haji (est.)","type":"closed"},{"date":"2027-05-20","name":"Wesak Day (est.)","type":"closed"},{"date":"2027-06-07","name":"Agong's Birthday (est.)","type":"closed"},{"date":"2027-08-31","name":"National Day","type":"closed"},{"date":"2027-09-16","name":"Malaysia Day","type":"closed"},{"date":"2027-10-28","name":"Deepavali (est.)","type":"closed"}],"TWSE":[{"date":"2026-12-25","name":"Constitution Day (est.)","type":"closed"},{"date":"2027-01-01","name":"Republic Day","type":"closed"},{"date":"2027-02-05","name":"Lunar New Year","type":"closed"},{"date":"2027-02-08","name":"Lunar New Year","type":"closed"},{"date":"2027-02-09","name":"Lunar New Year","type":"closed"},{"date":"2027-03-01","name":"Peace Memorial Day (observed)","type":"closed"},{"date":"2027-04-05","name":"Tomb Sweeping Day","type":"closed"},{"date":"2027-06-09","name":"Dragon Boat Festival","type":"closed"},{"date":"2027-09-15","name":"Mid-Autumn Festival","type":"closed"},{"date":"2027-09-28","name":"Teachers' Day","type":"closed"},{"date":"2027-10-25","name":"Taiwan Restoration Day","type":"closed"}],"IDX":[{"date":"2026-12-24","name":"Christmas Eve (collective leave)","type":"closed"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-31","name":"Year-end exchange holiday","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-01-05","name":"Isra Mi'raj","type":"closed"},{"date":"2027-02-05","name":"Chinese New Year (collective leave)","type":"closed"},{"date":"2027-03-08","name":"Nyepi","type":"closed"},{"date":"2027-03-09","name":"Eid al-Fitr (collective leave)","type":"closed"},{"date":"2027-03-10","name":"Eid al-Fitr","type":"closed"},{"date":"2027-03-11","name":"Eid al-Fitr","type":"closed"},{"date":"2027-03-12","name":"Eid al-Fitr (collective leave)","type":"closed"},{"date":"2027-03-15","name":"Eid al-Fitr (collective leave)","type":"closed"},{"date":"2027-03-25","name":"Good Friday (collective leave)","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-05-06","name":"Ascension of Jesus","type":"closed"},{"date":"2027-05-17","name":"Eid al-Adha","type":"closed"},{"date":"2027-05-18","name":"Eid al-Adha (collective leave)","type":"closed"},{"date":"2027-05-19","name":"Vesak (collective leave)","type":"closed"},{"date":"2027-05-20","name":"Vesak","type":"closed"},{"date":"2027-06-01","name":"Pancasila Day","type":"closed"},{"date":"2027-08-17","name":"Independence Day","type":"closed"},{"date":"2027-12-24","name":"Christmas Eve (collective leave)","type":"closed"},{"date":"2027-12-31","name":"Year-end exchange holiday","type":"closed"}],"NSE":[{"date":"2026-12-25","name":"Christmas","type":"closed"},{"date":"2027-01-26","name":"Republic Day","type":"closed"},{"date":"2027-03-10","name":"Id-ul-Fitr (provisional)","type":"closed"},{"date":"2027-03-22","name":"Holi (provisional)","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-04-15","name":"Ram Navami (provisional)","type":"closed"},{"date":"2027-04-19","name":"Mahavir Jayanti (provisional)","type":"closed"},{"date":"2027-05-17","name":"Bakri Id (provisional)","type":"closed"},{"date":"2027-06-16","name":"Muharram (provisional)","type":"closed"},{"date":"2027-10-29","name":"Diwali Balipratipada (provisional)","type":"closed"}],"PSE":[{"date":"2026-11-30","name":"Bonifacio Day","type":"closed"},{"date":"2026-12-08","name":"Immaculate Conception","type":"closed"},{"date":"2026-12-24","name":"Christmas Eve","type":"closed"},{"date":"2026-12-25","name":"Christmas Day","type":"closed"},{"date":"2026-12-30","name":"Rizal Day","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-03-25","name":"Maundy Thursday","type":"closed"},{"date":"2027-03-26","name":"Good Friday","type":"closed"},{"date":"2027-04-09","name":"Araw ng Kagitingan","type":"closed"},{"date":"2027-08-30","name":"National Heroes Day","type":"closed"},{"date":"2027-11-01","name":"All Saints' Day","type":"closed"},{"date":"2027-11-02","name":"All Souls' Day","type":"closed"},{"date":"2027-11-30","name":"Bonifacio Day","type":"closed"},{"date":"2027-12-08","name":"Immaculate Conception","type":"closed"},{"date":"2027-12-24","name":"Christmas Eve","type":"closed"},{"date":"2027-12-30","name":"Rizal Day","type":"closed"},{"date":"2027-12-31","name":"New Year's Eve","type":"closed"}],"HNX":[{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-02-04","name":"Tet holiday","type":"closed"},{"date":"2027-02-05","name":"Tet holiday","type":"closed"},{"date":"2027-02-08","name":"Tet holiday","type":"closed"},{"date":"2027-02-09","name":"Tet holiday","type":"closed"},{"date":"2027-02-10","name":"Tet holiday","type":"closed"},{"date":"2027-04-16","name":"Hung Kings Commemoration Day","type":"closed"},{"date":"2027-04-30","name":"Reunification Day","type":"closed"},{"date":"2027-05-03","name":"Labour Day (observed)","type":"closed"},{"date":"2027-09-02","name":"National Day","type":"closed"},{"date":"2027-09-03","name":"National Day holiday","type":"closed"},{"date":"2027-11-24","name":"Vietnamese Culture Day (est.)","type":"closed"}],"KASE":[{"date":"2026-12-16","name":"Independence Day","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-01-04","name":"New Year (day in lieu)","type":"closed"},{"date":"2027-01-07","name":"Orthodox Christmas","type":"closed"},{"date":"2027-03-08","name":"International Women's Day","type":"closed"},{"date":"2027-03-15","name":"Constitution Day (est.)","type":"closed"},{"date":"2027-03-22","name":"Nauryz","type":"closed"},{"date":"2027-03-23","name":"Nauryz","type":"closed"},{"date":"2027-03-24","name":"Nauryz (day off)","type":"closed"},{"date":"2027-05-03","name":"Unity Day (day off)","type":"closed"},{"date":"2027-05-07","name":"Defender of the Fatherland Day","type":"closed"},{"date":"2027-05-10","name":"Victory Day (day off)","type":"closed"},{"date":"2027-07-06","name":"Capital Day","type":"closed"},{"date":"2027-10-25","name":"Republic Day","type":"closed"},{"date":"2027-12-16","name":"Independence Day","type":"closed"}],"SET":[{"date":"2026-12-07","name":"King Bhumibol Memorial Day (substitute)","type":"closed"},{"date":"2026-12-10","name":"Constitution Day","type":"closed"},{"date":"2026-12-31","name":"New Year's Eve","type":"closed"},{"date":"2027-01-01","name":"New Year's Day","type":"closed"},{"date":"2027-02-22","name":"Makha Bucha (substitute)","type":"closed"},{"date":"2027-04-06","name":"Chakri Memorial Day","type":"closed"},{"date":"2027-04-13","name":"Songkran","type":"closed"},{"date":"2027-04-14","name":"Songkran","type":"closed"},{"date":"2027-04-15","name":"Songkran","type":"closed"},{"date":"2027-05-03","name":"Labour Day (substitute)","type":"closed"},{"date":"2027-05-04","name":"Coronation Day","type":"closed"},{"date":"2027-05-20","name":"Visakha Bucha","type":"closed"},{"date":"2027-06-03","name":"Queen Suthida's Birthday","type":"closed"},{"date":"2027-07-19","name":"Asalha Bucha (substitute)","type":"closed"},{"date":"2027-07-28","name":"King's Birthday","type":"closed"},{"date":"2027-08-12","name":"Mother's Day","type":"closed"},{"date":"2027-10-13","name":"King Bhumibol Memorial Day","type":"closed"},{"date":"2027-10-25","name":"Chulalongkorn Day (substitute)","type":"closed"},{"date":"2027-12-06","name":"King Bhumibol's Birthday (substitute)","type":"closed"},{"date":"2027-12-10","name":"Constitution Day","type":"closed"},{"date":"2027-12-31","name":"New Year's Eve","type":"closed"}]};
+const HOL_NOTE = "Holiday lists cover now to end-2027, compiled 24 Nov 2026. NYSE, JPX, ASX, LSE, LME and IDX come from exchange notices; the rest from public-holiday calendars. Dates marked est. or provisional (mostly lunar and Islamic holidays for Bursa, KRX, KASE, NSE, TWSE and HNX) may move once exchanges publish 2027 calendars.";
+const EXCH = {SGX:"Singapore",HKEX:"Hong Kong",SET:"Thailand",JPX:"Japan",ASX:"Australia",HNX:"Vietnam (Hanoi)",SSE:"China (Shanghai)",NYSE:"United States",KLSE:"Malaysia (Bursa)",KRX:"Korea",TWSE:"Taiwan",IDX:"Indonesia",NSE:"India",PSE:"Philippines",LME:"London Metal Exchange",KASE:"Kazakhstan",LSE:"London"};
+const EXCH_ORDER = ["SGX","HKEX","SET","JPX","ASX","HNX","SSE","NYSE","KLSE","KRX","TWSE","IDX","NSE","PSE","LME","KASE","LSE"];
+// Sessions in each market's LOCAL time (minutes from midnight). kinds: pre, open, auction, after.
+const hm = s => { const [h,m] = s.split(":").map(Number); return h*60+m; };
+const seg = (a,b,k) => ({a:hm(a), b:hm(b), k});
+const MARKETS = [
+  {code:"SGX", name:"Singapore", hol:"SGX", utc:8,
+    full:[seg("08:30","09:00","pre"),seg("09:00","12:00","open"),seg("13:00","17:00","open"),seg("17:00","17:06","auction")],
+    half:[seg("08:30","09:00","pre"),seg("09:00","12:00","open"),seg("12:00","12:06","auction")]},
+  {code:"HKEX", name:"Hong Kong", hol:"HKEX", utc:8,
+    full:[seg("09:00","09:30","pre"),seg("09:30","12:00","open"),seg("13:00","16:00","open"),seg("16:00","16:10","auction")],
+    half:[seg("09:00","09:30","pre"),seg("09:30","12:00","open"),seg("12:00","12:10","auction")]},
+  {code:"SET", name:"Thailand", hol:"SET", utc:7,
+    full:[seg("09:30","10:00","pre"),seg("10:00","12:30","open"),seg("13:30","14:00","pre"),seg("14:00","16:30","open"),seg("16:30","16:40","auction")]},
+  {code:"IDX", name:"Indonesia", hol:"IDX", utc:7,
+    full:[seg("08:45","09:00","pre"),seg("09:00","12:00","open"),seg("13:30","15:50","open"),seg("15:50","16:00","auction")],
+    fri:[seg("08:45","09:00","pre"),seg("09:00","11:30","open"),seg("14:00","15:50","open"),seg("15:50","16:00","auction")]},
+  {code:"JPX", name:"Japan", hol:"JPX", utc:9,
+    full:[seg("08:00","09:00","pre"),seg("09:00","11:30","open"),seg("12:05","12:30","pre"),seg("12:30","15:25","open"),seg("15:25","15:30","auction")]},
+  {code:"KRX", name:"Korea", hol:"KRX", utc:9,
+    full:[seg("08:30","09:00","pre"),seg("09:00","15:20","open"),seg("15:20","15:30","auction"),seg("15:40","20:00","after")]},
+  {code:"Bursa", name:"Malaysia", hol:"KLSE", utc:8,
+    full:[seg("08:30","09:00","pre"),seg("09:00","12:30","open"),seg("14:00","14:30","pre"),seg("14:30","16:45","open"),seg("16:45","17:00","auction")],
+    half:[seg("08:30","09:00","pre"),seg("09:00","12:15","open"),seg("12:15","12:30","auction")]},
+];
+const SOON = 15; // minutes
+
+/* ======================= time helpers ======================= */
+const SGT = 8;
+const pad = n => String(n).padStart(2,"0");
+function shifted(ms, utc){ return new Date(ms + utc*3600e3); } // read with getUTC*
+function ymd(d){ return d.getUTCFullYear()+"-"+pad(d.getUTCMonth()+1)+"-"+pad(d.getUTCDate()); }
+function addDays(s, n){ const d = new Date(s+"T00:00:00Z"); d.setUTCDate(d.getUTCDate()+n); return ymd(d); }
+function dow(s){ return new Date(s+"T00:00:00Z").getUTCDay(); }
+const DOW = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"], DOWL = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+function fmtDate(s, long){ const d = new Date(s+"T00:00:00Z"); return (long?DOWL:DOW)[d.getUTCDay()]+" "+d.getUTCDate()+" "+MON[d.getUTCMonth()]+" "+d.getUTCFullYear(); }
+function fmtShort(s){ if(!s) return "—"; const d = new Date(s+"T00:00:00Z"); return pad(d.getUTCDate())+" "+MON[d.getUTCMonth()]+" "+String(d.getUTCFullYear()).slice(2); }
+function t12(min){ min = ((min%1440)+1440)%1440; let h = Math.floor(min/60), m = min%60; const ap = h>=12?"PM":"AM"; h = h%12||12; return h+":"+pad(m)+" "+ap; }
+function dur(sec){ sec = Math.max(0,Math.ceil(sec)); const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60), s = sec%60; return h ? h+"h "+pad(m)+"m" : m+":"+pad(s); }
+const holOf = (code, date) => (HOLIDAYS[code]||[]).find(h => h.date === date);
+const todaySGT = () => ymd(shifted(Date.now(), SGT));
+
+/* ======================= clock ======================= */
+function tickClock(){
+  const d = shifted(Date.now(), SGT);
+  let h = d.getUTCHours(); const ap = h>=12?"PM":"AM"; h = h%12||12;
+  document.getElementById("clk-hms").innerHTML = pad(h)+":"+pad(d.getUTCMinutes())+'<span class="sec">:'+pad(d.getUTCSeconds())+"</span>";
+  document.getElementById("clk-ampm").textContent = ap;
+  document.getElementById("today-label").textContent = fmtDate(ymd(d), true);
+}
+
+/* ======================= market status ======================= */
+function sessionsFor(m, date){
+  const wd = dow(date);
+  if (wd === 0 || wd === 6) return {segs:null, why:"Weekend"};
+  const h = holOf(m.hol, date);
+  if (h && h.type === "closed") return {segs:null, why:h.name, holiday:true};
+  if (h && h.type === "half") return {segs:m.half || m.full, half:h};
+  if (wd === 5 && m.fri) return {segs:m.fri};
+  return {segs:m.full};
+}
+function nextOpen(m, date){
+  for (let i=1;i<14;i++){ const d = addDays(date,i); const s = sessionsFor(m,d); if (s.segs) return {date:d, min:s.segs.find(x=>x.k==="open").a}; }
+  return null;
+}
+const toSGT = (m, localMin) => localMin + (SGT - m.utc)*60;
+function marketState(m, nowMs){
+  const L = shifted(nowMs, m.utc), date = ymd(L);
+  const nowMin = L.getUTCHours()*60 + L.getUTCMinutes() + L.getUTCSeconds()/60;
+  const s = sessionsFor(m, date);
+  const res = {date, nowMin, segs:s.segs};
+  const opensLine = () => { const n = nextOpen(m, date); if(!n) return ""; const dd = n.date===addDays(date,1) ? "tomorrow" : DOW[dow(n.date)]; return "Opens "+dd+" <b>"+t12(toSGT(m,n.min))+"</b>"; };
+  if (!s.segs){ return Object.assign(res, s.holiday ? {state:"holiday", label:"Holiday", sub:esc(s.why)+"<br>"+opensLine()} : {state:"closed", label:"Closed", sub:"Weekend<br>"+opensLine()}); }
+  const segs = s.segs, opens = segs.filter(x=>x.k==="open");
+  const halfNote = s.half ? "Half day. " : "";
+  const cur = segs.find(x => nowMin >= x.a && nowMin < x.b);
+  const left = x => (x.b - nowMin)*60, until = a => (a - nowMin)*60;
+  if (cur){
+    const nxt = segs[segs.indexOf(cur)+1];
+    if (cur.k === "open"){
+      const toLunch = nxt && nxt.k !== "auction" && nxt.a > cur.b; // gap after = break
+      const isLast = cur === opens[opens.length-1];
+      const auc = nxt && nxt.k === "auction" ? nxt : null, closeAt = auc ? auc.b : cur.b;
+      if (left(cur) <= SOON*60) return Object.assign(res,{state:"soon", live:true, label: isLast ? "Closing soon" : "Lunch soon", sub: (isLast ? (auc ? "Closing auction" : "Closes") : "Lunch")+" in <b>"+dur(left(cur))+"</b>"});
+      return Object.assign(res,{state:"open", live:true, label:"Open", sub: halfNote + (isLast ? "Closes <b>"+t12(toSGT(m,closeAt))+"</b>" : "Lunch at <b>"+t12(toSGT(m,cur.b))+"</b>")});
+    }
+    if (cur.k === "pre"){ const o = opens.find(x=>x.a>=cur.b); return Object.assign(res,{state:"pre", label: cur === segs[0] ? "Pre-open" : "Pre-open (PM)", sub:"Trading in <b>"+dur(until(o.a))+"</b>"}); }
+    if (cur.k === "auction") return Object.assign(res,{state:"auction", label:"Closing auction", sub:"Ends <b>"+t12(toSGT(m,cur.b))+"</b>"});
+    if (cur.k === "after") return Object.assign(res,{state:"after", label:"After-hours", sub:"Regular session closed. Extended trading until <b>"+t12(toSGT(m,cur.b))+"</b>"});
+  }
+  // not inside any segment
+  const first = segs[0];
+  if (nowMin < first.a){
+    const o = opens[0];
+    if (until(first.a) <= SOON*60) return Object.assign(res,{state:"soon", label:"Opening soon", sub:halfNote+(first.k==="pre"?"Pre-open":"Opens")+" in <b>"+dur(until(first.a))+"</b>"});
+    return Object.assign(res,{state:"closed", label:"Closed", sub:halfNote+"Opens today <b>"+t12(toSGT(m,o.a))+"</b>"});
+  }
+  const later = segs.find(x => x.a > nowMin);
+  if (later && nowMin > opens[0].a){
+    const o = opens.find(x=>x.a>nowMin);
+    const resume = later.k==="pre" ? later.a : o.a;
+    if (until(resume) <= SOON*60) return Object.assign(res,{state:"soon", label:"Reopening soon", sub:"Lunch ends in <b>"+dur(until(resume))+"</b>"});
+    return Object.assign(res,{state:"lunch", label:"Lunch break", sub:"Resumes <b>"+t12(toSGT(m,o.a))+"</b> · in "+dur(until(o.a))});
+  }
+  return Object.assign(res,{state:"closed", label:"Closed", sub:(s.half?"Closed early today. ":"Closed for the day. ")+"<br>"+opensLine()});
+}
+function esc(s){ return String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function buildMarkets(){
+  const box = document.getElementById("markets");
+  box.innerHTML = MARKETS.map(m => `<article class="mkt" id="mkt-${m.code}" data-state="closed">
+      <div class="hd"><span class="code">${m.code}</span><span class="city">${m.name} · <span class="lt mono"></span></span></div>
+      <span class="pill"></span><div class="sub"></div>
+      <div class="tl"></div><div class="tl-lbl"><span class="tl-a"></span><span class="tl-b"></span></div></article>`).join("");
+}
+function renderMarkets(){
+  const now = Date.now();
+  for (const m of MARKETS){
+    const el = document.getElementById("mkt-"+m.code), st = marketState(m, now);
+    el.dataset.state = st.state; el.classList.toggle("live", !!st.live);
+    el.querySelector(".pill").textContent = st.label;
+    el.querySelector(".sub").innerHTML = st.sub;
+    const L = shifted(now, m.utc); let h = L.getUTCHours(); const ap = h>=12?"pm":"am"; h=h%12||12;
+    el.querySelector(".lt").textContent = h+":"+pad(L.getUTCMinutes())+ap;
+    const segs = st.segs || m.full, a = segs[0].a, b = segs.filter(x=>x.k!=="after").slice(-1)[0].b, span = b - a;
+    const col = {pre:"var(--soon)",open:"var(--open)",auction:"var(--soon)",after:"var(--after)"};
+    const tl = el.querySelector(".tl");
+    let html = segs.filter(x=>x.k!=="after").map(x => `<i style="left:${(x.a-a)/span*100}%;width:${(x.b-x.a)/span*100}%;background:${st.segs?col[x.k]:"var(--closed)"};opacity:${st.segs?(x.k==="open"?.75:.5):.35}"></i>`).join("");
+    if (st.segs && st.nowMin >= a && st.nowMin <= b) html += `<span class="now" style="left:calc(${(st.nowMin-a)/span*100}% - 1px)"></span>`;
+    tl.innerHTML = html;
+    el.querySelector(".tl-a").textContent = t12(toSGT(m,a)).replace(":00","").replace(" ","").toLowerCase();
+    el.querySelector(".tl-b").textContent = t12(toSGT(m,b)).replace(":00","").replace(" ","").toLowerCase();
+  }
+}
+
+/* ======================= holidays ======================= */
+function renderHolidays(){
+  const date = todaySGT(), wd = dow(date);
+  document.getElementById("hol-date").textContent = fmtDate(date);
+  const closed = [], half = [], open = [];
+  for (const c of EXCH_ORDER){ const h = holOf(c, date); if (h && h.type==="closed") closed.push([c,h]); else if (h && h.type==="half") half.push([c,h]); else open.push(c); }
+  let html = "";
+  if (wd===0 || wd===6) html += `<div class="empty" style="padding:6px 0 12px"><strong>Weekend</strong><span>All 17 markets are closed.</span></div>`;
+  if (closed.length) html += `<div class="hol-group"><span class="eyebrow">Closed (${closed.length})</span>${closed.map(([c,h])=>`<div class="hol closed"><span class="x">${c}</span><span class="nm">${esc(h.name)}</span><span class="ex">${EXCH[c]}</span></div>`).join("")}</div>`;
+  if (half.length) html += `<div class="hol-group"><span class="eyebrow">Half day (${half.length})</span>${half.map(([c,h])=>`<div class="hol half"><span class="x">${c}</span><span class="nm">${esc(h.name)}</span><span class="ex">${EXCH[c]} · closes ${esc(h.closes||"early")} local time</span></div>`).join("")}</div>`;
+  if (!(wd===0||wd===6)){
+    if (!closed.length && !half.length) html += `<div class="empty" style="padding:6px 0 12px"><strong>No holidays today</strong><span>All 17 markets have a normal trading day.</span></div>`;
+    html += `<div class="hol-group"><span class="eyebrow">Trading normally (${open.length})</span><div class="openlist">${open.map(c=>`<span title="${EXCH[c]}">${c}</span>`).join("")}</div></div>`;
+  }
+  html += `<p class="foot">${esc(HOL_NOTE)}</p>`;
+  document.getElementById("hol-body").innerHTML = html;
+}
+
+/* ======================= data (SGX + STI) ======================= */
+let FEED = null, sel = null, typeFilter = "ALL";
+const TYPES = [["ALL","All"],["DIVIDEND","Dividend"],["ENTITLEMENT","Entitlement"],["RIGHTS","Rights"]];
+
+function particulars(x){
+  const p = x.p || "";
+  let m = p.match(/Rate:\s*([A-Z]{3})\s*([\d.,]+)\s*Per Security/i);
+  if (m) return {html:`<span class="amt"><span class="ccy">${esc(m[1])}</span>${esc(m[2])}</span><span class="per">per share</span>`, text:`${m[1]} ${m[2]} per share`};
+  m = p.match(/Rate:\s*([\d.]+)\s*%/i);
+  if (m) return {html:`<span class="amt">${esc(m[1])}%</span><span class="per">${isBond(x)?"of principal (redemption)":"rate"}</span>`, text:`${m[1]}%`};
+  m = p.match(/Ratio:\s*(\d+)\s*:\s*(\d+)/i);
+  if (m) return {html:`<span class="amt">${esc(m[1])} : ${esc(m[2])}</span><span class="per">${esc(m[1])} new for every ${esc(m[2])} held</span>`, text:`${m[1]} for every ${m[2]} held`};
+  if (/cash options/i.test(p)) return {html:`<span class="amt" style="font-size:14px">${esc(p)}</span><span class="per">Choice of payout. See the SGX announcement.</span>`, text:p};
+  return {html:`<span class="amt" style="font-size:14px">${esc(p||"—")}</span>`, text:p};
+}
+function isBond(x){ return x.m === "6" || /\d%|S\$\d|\bF\d{6}\b|N\d{6}$/.test(x.n); }
+function tagOf(x){ if (isBond(x)) return "Bond"; if (x.m === "4") return "SDR"; if (/\bETF\b/.test(x.n)) return "ETF"; if (/\bREIT\b|\bTRUST\b/.test(x.n)) return "Trust"; return ""; }
+function sgxLink(d){ const s = d.replace(/-/g,""); return `https://www.sgx.com/stock-exchange/corporate-actions?ex-date-from=${s}&ex-date-to=${s}&orderby=anncType&order=asc`; }
+
+function renderCA(){
+  const body = document.getElementById("ca-body"), sum = document.getElementById("ca-sum"), fl = document.getElementById("filters");
+  document.getElementById("d-pick").value = sel;
+  document.getElementById("ca-link").href = sgxLink(sel);
+  const isToday = sel === todaySGT();
+  if (!FEED || !FEED.sgx){
+    fl.innerHTML = ""; sum.textContent = "";
+    body.innerHTML = `<div class="empty"><strong>${FEED && FEED.sgxError ? "Couldn't load SGX data" : "Loading corporate actions…"}</strong><span>${FEED && FEED.sgxError ? "The last fetch failed. Press Refresh data to try again." : ""}</span></div>`;
+    return;
+  }
+  const from = FEED.sgx.from.replace(/(\d{4})(\d{2})(\d{2})/,"$1-$2-$3"), to = FEED.sgx.to.replace(/(\d{4})(\d{2})(\d{2})/,"$1-$2-$3");
+  const all = FEED.sgx.items.filter(x => x.ex === sel);
+  const count = t => t==="ALL" ? all.length : all.filter(x=>x.t===t).length;
+  fl.innerHTML = TYPES.map(([k,l]) => `<button class="chip" type="button" data-t="${k}" aria-pressed="${typeFilter===k}">${l}<span class="n">${count(k)}</span></button>`).join("");
+  fl.querySelectorAll(".chip").forEach(b => b.onclick = () => { typeFilter = b.dataset.t; renderCA(); });
+  const rows = all.filter(x => typeFilter==="ALL" || x.t===typeFilter).sort((a,b)=> a.t.localeCompare(b.t) || a.n.localeCompare(b.n));
+  sum.innerHTML = `Going ex on <strong>${fmtDate(sel,true)}</strong>${isToday?" (today)":""}`;
+  if (sel < from || sel > to){
+    body.innerHTML = `<div class="empty"><strong>This date is outside the loaded range</strong><span>The dashboard holds ex-dates from ${fmtShort(from)} to ${fmtShort(to)}.</span><a href="${sgxLink(sel)}" target="_blank" rel="noopener">See ${fmtShort(sel)} on SGX ↗</a></div>`; return;
+  }
+  if (!rows.length){
+    body.innerHTML = `<div class="empty"><strong>No ${typeFilter==="ALL"?"dividends, entitlements or rights":TYPES.find(t=>t[0]===typeFilter)[1].toLowerCase()+"s"} going ex</strong><span>${[0,6].includes(dow(sel))?"It's a weekend.":"Nothing on SGX for this ex-date."}</span></div>`; return;
+  }
+  body.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Counter</th><th>Type</th><th>Particulars</th><th>Ex-date</th><th>Record date</th><th>Payment date</th></tr></thead><tbody>${
+    rows.map(x => { const p = particulars(x), tg = tagOf(x);
+      return `<tr><td class="ctr">${esc(x.n)}${tg?`<span class="tag">${tg}</span>`:""}</td><td><span class="type ${x.t}">${x.t==="ENTITLEMENT"?"Entitlement":x.t==="DIVIDEND"?"Dividend":"Rights"}</span></td><td class="part">${p.html}</td><td class="dt ex">${fmtShort(x.ex)}</td><td class="dt">${fmtShort(x.rec)}</td><td class="dt">${fmtShort(x.paid)}</td></tr>`; }).join("")
+  }</tbody></table></div>`;
+}
+function copyCA(btn){
+  if (!FEED || !FEED.sgx) return;
+  const rows = FEED.sgx.items.filter(x => x.ex===sel && (typeFilter==="ALL"||x.t===typeFilter));
+  const tsv = [["Counter","Type","Particulars","Ex-date","Record date","Payment date"].join("\t")].concat(rows.map(x => [x.n, x.t[0]+x.t.slice(1).toLowerCase(), particulars(x).text, x.ex||"", x.rec||"", x.paid||""].join("\t"))).join("\n");
+  copyText(tsv, btn, "Copied "+rows.length+" rows");
+}
+function copyText(text, btn, okLabel, html){
+  const span = btn.querySelector("span") || btn, old = span.textContent;
+  const done = ok => { span.textContent = ok ? okLabel : "Select and copy"; btn.classList.toggle("copied", ok); setTimeout(()=>{ span.textContent = old; btn.classList.remove("copied"); }, 1600); };
+  // With an HTML version on the clipboard, Excel pastes into one cell and skips its
+  // Text-to-Columns splitting (which otherwise breaks "4,958.87" at the comma).
+  let ok = false;
+  const onCopy = ev => { ev.preventDefault(); ev.clipboardData.setData("text/plain", text); if (html) ev.clipboardData.setData("text/html", html); ok = true; };
+  document.addEventListener("copy", onCopy);
+  try { document.execCommand("copy"); } catch(e){}
+  document.removeEventListener("copy", onCopy);
+  if (ok) return done(true);
+  try {
+    const p = (html && window.ClipboardItem)
+      ? navigator.clipboard.write([new ClipboardItem({"text/plain": new Blob([text],{type:"text/plain"}), "text/html": new Blob([html],{type:"text/html"})})]).catch(() => navigator.clipboard.writeText(text))
+      : navigator.clipboard.writeText(text);
+    p.then(()=>done(true), ()=>{ selectVal(); done(false); });
+  } catch(e){ selectVal(); done(false); }
+}
+function excelCell(display, value){
+  return '<html><body><table><tr><td style="mso-number-format:\'#,##0.00\'" x:num="'+value+'">'+display+'</td></tr></table></body></html>';
+}
+function selectVal(){ const r = document.createRange(); r.selectNodeContents(document.getElementById("sti-val")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }
+
+// Last SGX trading day strictly before `date` (uses SGX holiday list)
+function prevSgxDay(date){ for (let i=1;i<10;i++){ const d = addDays(date,-i); const w = dow(d); const h = holOf("SGX", d); if (w!==0 && w!==6 && !(h && h.type==="closed")) return d; } return null; }
+const fmtIdx = v => v.toLocaleString("en-US",{minimumFractionDigits:2,maximumFractionDigits:2});
+let stiText = "";
+function renderSTI(){
+  const val = document.getElementById("sti-val"), chg = document.getElementById("sti-chg"), meta = document.getElementById("sti-meta"), warn = document.getElementById("sti-warn"), btn = document.getElementById("sti-copy");
+  if (!FEED || !FEED.sti){ val.textContent = "—"; meta.textContent = FEED && FEED.stiError ? "Couldn't load the STI. Press Refresh data to try again." : "Waiting for data"; btn.disabled = true; return; }
+  const today = todaySGT(), series = FEED.sti.series.filter(p => p.d < today);
+  if (!series.length){ val.textContent = "—"; btn.disabled = true; return; }
+  const last = series[series.length-1], prior = series[series.length-2];
+  stiText = fmtIdx(last.c); val.textContent = stiText; btn.disabled = false;
+  if (prior){ const d = last.c - prior.c, pct = d/prior.c*100; chg.className = "chg " + (d>=0?"up":"down"); chg.textContent = (d>=0?"+":"−")+fmtIdx(Math.abs(d))+" ("+(d>=0?"+":"−")+Math.abs(pct).toFixed(2)+"%)"; } else chg.textContent = "";
+  meta.textContent = "Straits Times Index close on " + fmtDate(last.d, true);
+  const expect = prevSgxDay(today);
+  warn.hidden = !(expect && last.d < expect);
+  if (!warn.hidden) warn.textContent = `This is the close for ${fmtDate(last.d)}, but the last trading day was ${fmtDate(expect)}. Press Refresh data to load it.`;
+  // sparkline
+  const pts = series.slice(-10), W = 300, H = 46, ys = pts.map(p=>p.c), lo = Math.min(...ys), hi = Math.max(...ys), r = (hi-lo)||1;
+  const xy = pts.map((p,i)=>[pts.length===1?W:i/(pts.length-1)*W, 4+(1-(p.c-lo)/r)*(H-10)]);
+  const line = xy.map((p,i)=>(i?"L":"M")+p[0].toFixed(1)+" "+p[1].toFixed(1)).join(" ");
+  const lc = xy[xy.length-1];
+  document.getElementById("sti-spark").innerHTML = `<path d="${line} L${W} ${H} L0 ${H}Z" fill="var(--accent)" opacity=".09"/><path d="${line}" fill="none" stroke="var(--accent)" stroke-width="1.6" vector-effect="non-scaling-stroke"/><circle cx="${lc[0]-3}" cy="${lc[1]}" r="3" fill="var(--accent)"/>`;
+  document.getElementById("sti-range").textContent = pts.length+"-day range "+fmtIdx(lo)+" – "+fmtIdx(hi);
+}
+
+/* ======================= freshness + refresh ======================= */
+let refreshing = null; // {since, prevAt}
+function ago(iso){ const s = (Date.now() - Date.parse(iso))/1000; if (s<90) return "just now"; if (s<3600) return Math.round(s/60)+" min ago"; if (s<86400) return Math.round(s/3600)+" h ago"; return Math.round(s/86400)+" days ago"; }
+function renderAge(){
+  const el = document.getElementById("data-age"), lbl = document.getElementById("refresh-lbl"), btn = document.getElementById("refresh-btn");
+  if (refreshing){
+    const s = (Date.now()-refreshing.since)/1000;
+    lbl.textContent = "Refreshing…"; btn.disabled = true; btn.querySelector("svg").classList.add("spin");
+    el.textContent = "Loading the latest from SGX and Yahoo…";
+    return;
+  }
+  btn.disabled = false; btn.querySelector("svg").classList.remove("spin"); lbl.textContent = "Refresh data";
+  if (!FEED) return;
+  const t = new Date(FEED.fetchedAt), sg = shifted(t.getTime(), SGT);
+  el.textContent = "Data updated " + t12(sg.getUTCHours()*60+sg.getUTCMinutes()) + (ymd(sg)===todaySGT() ? " today" : ", "+fmtDate(ymd(sg))) + " · " + ago(FEED.fetchedAt);
+}
+// Data comes from this site's own functions: /api/feed (SGX corporate actions + STI, fetched live by Netlify)
+// and /api/ann (announcements uploaded by the SGX refresh script on the desk PC). No Claude runs.
+async function loadFeed(){
+  const el = document.getElementById("data-age");
+  try {
+    const r = await fetch("/api/feed", {cache:"no-store"});
+    FEED = await r.json();
+  } catch(e){ if (!FEED) el.textContent = "Couldn't load SGX and STI data. Check your connection."; }
+  refreshing = null; renderAge(); renderCA(); renderSTI();
+}
+async function loadAnn(){
+  try {
+    const j = await (await fetch("/api/ann", {cache:"no-store"})).json();
+    ANN = j.items || []; ANN_STATUS = j.status || null; renderAnn();
+  } catch(e){ if (!ANN) document.getElementById("ann-body").innerHTML = `<div class="empty"><strong>Couldn't load announcements</strong><span>Check your connection and reload.</span></div>`; }
+}
+async function requestRefresh(){
+  if (refreshing) return;
+  refreshing = {since:Date.now()}; renderAge();
+  await Promise.all([loadFeed(), loadAnn()]);
+}
+
+
+/* ======================= SGX announcements tab ======================= */
+const ANN_TYPES = [["MM","Market maker","--accent"],["DIST","Distribution","--c-dist"],["RTS","Rights","--rights"],["DOC","Prospectus / PHS","--c-doc"],["HOLD","Portfolio holdings","--c-fin"],["FIN","Financial statements","--c-fin"],["LIST","Listing / issuance","--c-list"],["SHH","Shareholding changes","--c-corp"],["CORP","Corporate info","--faint"],["NAV","NAV / NTA","--c-nav"]];
+const ANN_ISS = ["Amova","Lion Global","Lion-Phillip","CSOP","Phillip","UOBAM","Xtrackers","iShares","SPDR","Others","Stocks"];
+let ANN = null, ANN_STATUS = null, annIss = new Set(), annTyp = new Set(), annPreset = "7d";
+const typeOf = k => ANN_TYPES.find(t => t[0]===k) || ["CORP","Corporate info","--faint"];
+const annTitle = r => { const m = /^(mandatory|voluntary)( \(replacement\))?$/i.exec(r.title||""); return m && r.cat ? r.cat + " (" + m[1].toLowerCase() + ")" + (m[2]||"") : r.title; };
+function annRange(p){
+  const t = todaySGT();
+  if (p==="today") return [t,t];
+  if (p==="prev"){ const d = prevSgxDay(t) || addDays(t,-1); return [d,d]; }
+  if (p==="30d") return [addDays(t,-29),t];
+  return [addDays(t,-6),t];
+}
+function annSetPreset(p){
+  annPreset = p; const [a,b] = annRange(p);
+  document.getElementById("ann-from").value = a; document.getElementById("ann-to").value = b;
+  document.querySelectorAll("#ann-presets button").forEach(x => x.setAttribute("aria-pressed", x.dataset.p===p));
+  renderAnn();
+}
+function annBase(){
+  if (!ANN) return [];
+  const a = document.getElementById("ann-from").value, b = document.getElementById("ann-to").value;
+  const ga = document.getElementById("ann-ga").checked, nav = document.getElementById("ann-nav").checked, uh = document.getElementById("ann-uh").checked;
+  const q = document.getElementById("ann-q").value.trim().toLowerCase();
+  return ANN.filter(r => r.d>=a && r.d<=b && (ga || !r.ga) && (nav || r.t!=="NAV") && (uh || !r.uh) && (!q || ((r.code||"")+" "+(r.sec||"")+" "+r.title+" "+r.iss).toLowerCase().includes(q)));
+}
+function annRows(){ return annBase().filter(r => (!annIss.size || annIss.has(r.iss)) && (!annTyp.size || annTyp.has(r.t))); }
+function renderAnnBadge(){
+  const b = document.getElementById("ann-badge"); if (!ANN){ b.hidden = true; return; }
+  const n = ANN.filter(r => r.d===todaySGT() && r.t!=="NAV" && !r.uh).length;
+  b.hidden = !n; b.textContent = n+" today";
+}
+function renderAnn(){
+  renderAnnBadge();
+  const body = document.getElementById("ann-body"), sum = document.getElementById("ann-sum"), warn = document.getElementById("ann-warn");
+  const st = ANN_STATUS;
+  const lastOk = st && (st.lastOkAt || (st.ok && st.fetchedAt));
+  const sg = shifted(Date.now(), SGT), wk = sg.getUTCDay()>0 && sg.getUTCDay()<6, mins = sg.getUTCHours()*60+sg.getUTCMinutes();
+  const stale = wk && mins >= 9*60 && mins <= 18*60 && (!lastOk || Date.now() - Date.parse(lastOk) > 2.5*3600e3);
+  warn.hidden = !((st && !st.ok) || stale);
+  if (st && !st.ok) warn.textContent = "The last announcements update didn't finish ("+(st.error||"unknown error")+"). Showing what was saved before. On your desk PC, double-click Refresh now.bat in the SGX Refresh folder to see what happens.";
+  else if (stale) warn.textContent = "Announcements haven't updated in over 2 hours. If you've moved desks, double-click Start SGX refresh.bat in the SGX Refresh folder on this PC.";
+  if (st) document.getElementById("ann-src").innerHTML = "Source: SGX company announcements via the SGX refresh"+(st.pc?" on "+esc(st.pc):"")+" · updated " + (()=>{const g = shifted(Date.parse(st.fetchedAt), SGT); return t12(g.getUTCHours()*60+g.getUTCMinutes()) + (ymd(g)===todaySGT() ? " today" : ", "+fmtDate(ymd(g))); })();
+  if (!ANN){ document.getElementById("ann-iss").innerHTML = ""; document.getElementById("ann-type").innerHTML = ""; sum.textContent = ""; body.innerHTML = `<div class="empty"><strong>Loading announcements…</strong><span>They appear after the SGX refresh on your desk PC has run once.</span></div>`; return; }
+  const base = annBase();
+  const ci = k => base.filter(r => r.iss===k && (!annTyp.size || annTyp.has(r.t))).length;
+  const ct = k => base.filter(r => r.t===k && (!annIss.size || annIss.has(r.iss))).length;
+  const navOn = document.getElementById("ann-nav").checked;
+  document.getElementById("ann-iss").innerHTML = `<span class="flbl">Issuer</span><button class="chip" type="button" data-i="" aria-pressed="${!annIss.size}">All</button>` + ANN_ISS.map(k => `<button class="chip" type="button" data-i="${k}" aria-pressed="${annIss.has(k)}">${k}<span class="n">${ci(k)}</span></button>`).join("");
+  document.getElementById("ann-type").innerHTML = `<span class="flbl">Type</span><button class="chip" type="button" data-t="" aria-pressed="${!annTyp.size}">All</button>` + ANN_TYPES.filter(t => navOn || t[0]!=="NAV").map(([k,n,c]) => `<button class="chip" type="button" style="--t:var(${c})" data-t="${k}" aria-pressed="${annTyp.has(k)}"><span class="dot"></span>${n}<span class="n">${ct(k)}</span></button>`).join("");
+  const rows = annRows().sort((x,y) => (y.d+y.tm).localeCompare(x.d+x.tm));
+  const a = document.getElementById("ann-from").value, b = document.getElementById("ann-to").value;
+  sum.innerHTML = `<strong>${rows.length}</strong> announcement${rows.length===1?"":"s"} · ${a===b ? fmtDate(a) : fmtShort(a)+" – "+fmtShort(b)}`;
+  if (!rows.length){ body.innerHTML = `<div class="empty"><strong>No announcements match</strong><span>${ANN.length ? "Try a wider date range or clear a filter." : "Nothing saved yet."}</span></div>`; return; }
+  let h = "", last = "";
+  for (const r of rows){
+    if (r.d !== last){ last = r.d; const n = rows.filter(x => x.d===r.d).length; h += `<tr class="day"><td colspan="6">${r.d===todaySGT()?"Today · ":""}${fmtDate(r.d)}<span>${n}</span></td></tr>`; }
+    const [, tn, tc] = typeOf(r.t);
+    const url = /^https:\/\//.test(r.url||"") ? r.url : "";
+    const key = r.key ? `<span class="key">${esc(r.key).replace(/^([A-Z]{3})/,'<span class="ccy">$1</span>')}</span>` : "";
+    const src = r.ga ? `<span class="src">SGX: General Announcement</span>` : "";
+    const name = r.sec ? esc(r.sec) : (r.reit ? esc(r.mgr||"") : "Multiple ETFs");
+    const hh = Number(r.tm.slice(0,2)), mm = Number(r.tm.slice(3));
+    h += `<tr><td class="tm">${t12(hh*60+mm)}</td><td class="ctr">${r.code?`<span class="code">${esc(r.code)}</span>`:""}${name}</td><td class="iss">${esc(r.iss)}</td><td><span class="type" style="--t:var(${tc})">${tn}</span></td><td class="ttl">${url?`<a href="${esc(url)}" target="_blank" rel="noopener">${esc(annTitle(r))}</a>`:esc(annTitle(r))}${key}${src}</td><td class="lnk">${url?`<a href="${esc(url)}" target="_blank" rel="noopener">Open ↗</a>`:""}</td></tr>`;
+  }
+  body.innerHTML = `<div class="tbl-wrap"><table><thead><tr><th>Time (SGT)</th><th>Counter</th><th>Issuer</th><th>Type</th><th>Announcement</th><th>Link</th></tr></thead><tbody>${h}</tbody></table></div>`;
+}
+function copyAnn(btn){
+  const rows = annRows().sort((x,y) => (y.d+y.tm).localeCompare(x.d+x.tm));
+  const tsv = [["Date","Time","Counter","Issuer","Type","Announcement","Details","Link"].join("\t")].concat(rows.map(r => [r.d, r.tm, (r.code?r.code+" ":"")+(r.sec||"Multiple ETFs"), r.iss, typeOf(r.t)[1], annTitle(r), r.key||"", r.url||""].join("\t"))).join("\n");
+  copyText(tsv, btn, "Copied "+rows.length+" rows");
+}
+function showTab(id){
+  for (const t of ["desk","ann"]){ document.getElementById("tab-"+t).hidden = t!==id; document.getElementById("tabbtn-"+t).setAttribute("aria-selected", t===id); }
+  try { localStorage.setItem("opsdesk.tab", id); } catch(e){}
+}
+function bootAnnUI(){
+  document.getElementById("tabbtn-desk").onclick = () => showTab("desk");
+  document.getElementById("tabbtn-ann").onclick = () => showTab("ann");
+  let saved = "desk"; try { saved = localStorage.getItem("opsdesk.tab") || "desk"; } catch(e){}
+  showTab(saved === "ann" ? "ann" : "desk");
+  document.getElementById("ann-presets").onclick = e => { const b = e.target.closest("button"); if (b) annSetPreset(b.dataset.p); };
+  for (const id of ["ann-from","ann-to"]) document.getElementById(id).onchange = () => { annPreset = null; document.querySelectorAll("#ann-presets button").forEach(x => x.setAttribute("aria-pressed", false)); renderAnn(); };
+  for (const id of ["ann-ga","ann-nav","ann-uh"]) document.getElementById(id).onchange = () => { if (id==="ann-nav" && !document.getElementById(id).checked) annTyp.delete("NAV"); renderAnn(); };
+  document.getElementById("ann-q").oninput = renderAnn;
+  document.getElementById("ann-copy").onclick = e => copyAnn(e.currentTarget);
+  document.getElementById("tab-ann").addEventListener("click", e => {
+    const c = e.target.closest(".chip"); if (!c) return;
+    if ("i" in c.dataset){ const k = c.dataset.i; if (!k) annIss.clear(); else annIss.has(k) ? annIss.delete(k) : annIss.add(k); }
+    else if ("t" in c.dataset){ const k = c.dataset.t; if (!k) annTyp.clear(); else annTyp.has(k) ? annTyp.delete(k) : annTyp.add(k); }
+    renderAnn();
+  });
+  annSetPreset("7d");
+}
+/* ======================= wiring ======================= */
+function setSel(d){ sel = d; renderCA(); }
+function boot(){
+  sel = todaySGT();
+  bootAnnUI();
+  buildMarkets(); tickClock(); renderMarkets(); renderHolidays(); renderCA(); renderSTI();
+  let lastDay = todaySGT();
+  const tick = () => { tickClock(); renderMarkets(); if (refreshing) renderAge();
+    const d = todaySGT(); if (d !== lastDay){ if (sel === lastDay) sel = d; lastDay = d; renderHolidays(); renderCA(); renderSTI(); if (annPreset) annSetPreset(annPreset); } };
+  // Schedule each tick just after the next whole second, so the display changes exactly on the second
+  // instead of drifting. Browsers delay timers in background tabs, so redraw at once when the tab is shown.
+  let timer = null;
+  const loop = () => { tick(); timer = setTimeout(loop, 1000 - (Date.now() % 1000) + 5); };
+  timer = setTimeout(loop, 1000 - (Date.now() % 1000) + 5);
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible"){ clearTimeout(timer); loop(); renderAge(); } });
+  window.addEventListener("focus", () => { clearTimeout(timer); loop(); });
+  setInterval(renderAge, 30000);
+  document.getElementById("d-prev").onclick = () => setSel(addDays(sel,-1));
+  document.getElementById("d-next").onclick = () => setSel(addDays(sel,1));
+  document.getElementById("d-today").onclick = () => setSel(todaySGT());
+  document.getElementById("d-pick").onchange = e => { if (e.target.value) setSel(e.target.value); };
+  document.getElementById("sti-copy").onclick = e => copyText(stiText, e.currentTarget, "Copied", excelCell(stiText, stiText.replace(/,/g,"")));
+  document.getElementById("ca-copy").onclick = e => copyCA(e.currentTarget);
+  document.getElementById("refresh-btn").onclick = () => requestRefresh(false);
+
+  loadFeed(); loadAnn();
+  setInterval(loadFeed, 10*60e3);   // SGX + STI every 10 minutes
+  setInterval(loadAnn, 5*60e3);     // announcements every 5 minutes
+}
+boot();
+</script>
+
+
+</body></html>

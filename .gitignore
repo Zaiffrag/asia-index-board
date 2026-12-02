@@ -1,0 +1,5 @@
+node_modules/
+.netlify/
+pc-refresh/config.json
+__pycache__/
+pc-refresh/wheels/
