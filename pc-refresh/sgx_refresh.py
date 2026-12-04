@@ -89,9 +89,13 @@ GRAB = """() => [...document.querySelectorAll("table tbody tr")].map(r => {
 SIG = """() => { const r = document.querySelector("table tbody tr");
   return r ? r.innerText : (/No data|no record/i.test(document.body.innerText) ? "NODATA" : ""); }"""
 
+def sig(page):
+    try: return page.evaluate(SIG)
+    except Exception: return ""   # page was mid-navigation; try again next tick
+
 def settle(page, prev, tries=40):
     for _ in range(tries):
-        s = page.evaluate(SIG)
+        s = sig(page)
         if s and s != prev: break
         time.sleep(0.4)
     time.sleep(0.9)
@@ -110,7 +114,7 @@ def scrape(page, since):
     rows, counts = [], []
     for value, (typ, _, _) in SOURCES.items():
         try:
-            prev = page.evaluate(SIG) if page.url.startswith(SGX_URL) else ""
+            prev = sig(page) if page.url.startswith(SGX_URL) else ""
             page.goto(f"{SGX_URL}?value={urllib.parse.quote(value)}&type={typ}", wait_until="domcontentloaded", timeout=60000)
             if blocked(page): raise RuntimeError("SGX said Access Denied")
             settle(page, prev)
@@ -122,7 +126,7 @@ def scrape(page, since):
                 last = ymd(g[-1][0] or "") if g else ""
                 nxt = page.query_selector("a.sgx-pagination-next:not(.disabled)")
                 if not g or not nxt or last < since: break
-                prev = page.evaluate(SIG); nxt.click(); settle(page, prev)
+                prev = sig(page); nxt.click(); settle(page, prev)
             counts.append(f"{value}:{n}")
         except Exception as e:
             counts.append(f"{value}:ERR {str(e)[:80]}")
@@ -186,16 +190,38 @@ def build(raw, existing):
         items.append(row)
     return items
 
-# ---------------------------------------------------------------- talk to the dashboard (through the browser, so office proxies just work)
+# ---------------------------------------------------------------- talk to the dashboard
+# Plain Python first (urllib picks up the Windows proxy settings); if the office network
+# refuses that, send the same request through the browser's own network stack.
+import urllib.request
+
+def _http(method, payload=None):
+    req = urllib.request.Request(SITE + "/api/ann", method=method,
+        data=None if payload is None else json.dumps(payload).encode("utf-8"),
+        headers={"content-type": "application/json", "x-upload-key": CFG["key"], "User-Agent": "sgx-refresh"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.status, r.read().decode("utf-8", "replace")
+
+def _api(page, method, payload=None):
+    try:
+        return _http(method, payload)
+    except Exception as e:
+        log(f"direct {method} to the dashboard failed ({e}); trying through the browser")
+    rq = page.context.request
+    r = (rq.get(SITE + "/api/ann", timeout=60000) if method == "GET" else
+         rq.post(SITE + "/api/ann", data=json.dumps(payload), timeout=60000,
+                 headers={"content-type": "application/json", "x-upload-key": CFG["key"]}))
+    return r.status, r.text()
+
 def api_get(page):
-    page.goto(SITE + "/ops/", wait_until="domcontentloaded", timeout=60000)
-    return page.evaluate("async () => (await fetch('/api/ann', {cache: 'no-store'})).json()")
+    st, body = _api(page, "GET")
+    if st != 200: raise RuntimeError(f"dashboard read failed: HTTP {st}")
+    return json.loads(body)
 
 def api_post(page, payload):
-    page.goto(SITE + "/ops/", wait_until="domcontentloaded", timeout=60000)
-    return page.evaluate("""async ([key, body]) => {
-        const r = await fetch('/api/ann', {method: 'POST', headers: {'content-type': 'application/json', 'x-upload-key': key}, body});
-        return {status: r.status, body: await r.text()}; }""", [CFG["key"], json.dumps(payload)])
+    st, body = _api(page, "POST", payload)
+    if st != 200: raise RuntimeError(f"dashboard upload failed: HTTP {st} {body[:200]}")
+    return body
 
 def launch(pw, headless):
     args = [] if headless else ["--window-position=-2400,-2400", "--window-size=1200,900"]
