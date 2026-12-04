@@ -12,7 +12,7 @@ At each new desk
   3. Before you leave that desk, double-click "Stop SGX refresh.bat".
 
 Other
-  - "Refresh now.bat" runs one refresh straight away with the Edge window showing.
+  - "Refresh now.bat" runs one refresh straight away with the browser window showing.
   - The log is at %LOCALAPPDATA%\SGXRefresh\log.txt
   - Corporate actions and the STI don't need this folder. The dashboard fetches them itself.
   - config.json holds the upload key. Keep this folder private (your OneDrive is fine).

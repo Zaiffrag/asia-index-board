@@ -1,5 +1,5 @@
 @echo off
-rem Runs one SGX announcements refresh right now, with the Edge window visible.
+rem Runs one SGX announcements refresh right now, with the browser window visible.
 set "RT=%LOCALAPPDATA%\SGXRefresh"
 if not exist "%RT%\sgx_refresh.py" (echo Run "Start SGX refresh.bat" first.& pause & exit /b 1)
 copy /y "%~dp0sgx_refresh.py" "%RT%\" >nul

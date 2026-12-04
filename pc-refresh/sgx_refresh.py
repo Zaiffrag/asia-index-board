@@ -1,10 +1,10 @@
 """SGX announcements refresh for the Trading Ops Dashboard.
 
-Opens SGX's company-announcements page in Microsoft Edge (already on every work PC), reads the
+Opens SGX's company-announcements page in Google Chrome (or Microsoft Edge if Chrome isn't installed), reads the
 table for each ETF issuer and watchlist stock, and uploads the rows to the dashboard on Netlify.
 No Claude run and no tokens. Started by Windows Task Scheduler (see "Start SGX refresh.bat").
 
-usage: python sgx_refresh.py [--show]     --show keeps the Edge window visible (for checking)
+usage: python sgx_refresh.py [--show]     --show keeps the browser window visible (for checking)
 """
 import datetime as dt, html, json, os, re, sys, time, traceback, urllib.parse
 
@@ -186,7 +186,7 @@ def build(raw, existing):
         items.append(row)
     return items
 
-# ---------------------------------------------------------------- talk to the dashboard (through Edge, so office proxies just work)
+# ---------------------------------------------------------------- talk to the dashboard (through the browser, so office proxies just work)
 def api_get(page):
     page.goto(SITE + "/ops/", wait_until="domcontentloaded", timeout=60000)
     return page.evaluate("async () => (await fetch('/api/ann', {cache: 'no-store'})).json()")
@@ -199,17 +199,26 @@ def api_post(page, payload):
 
 def launch(pw, headless):
     args = [] if headless else ["--window-position=-2400,-2400", "--window-size=1200,900"]
-    return pw.chromium.launch(channel="msedge", headless=headless, args=args)
+    # Chrome first; Edge if Chrome isn't installed on this PC.
+    for ch in ("chrome", "msedge"):
+        try:
+            return pw.chromium.launch(channel=ch, headless=headless, args=args)
+        except Exception as e:
+            log(f"couldn't start {ch}: {str(e).splitlines()[0][:120]}")
+    raise RuntimeError("Neither Chrome nor Edge could be started")
 
 def main():
     from playwright.sync_api import sync_playwright
     show = "--show" in sys.argv
     started = time.time()
     with sync_playwright() as pw:
-        # Try a hidden (headless) Edge first; if SGX refuses it, use a normal Edge window parked off-screen.
+        # Try a hidden (headless) browser first; if SGX refuses it, use a normal browser window parked off-screen.
         modes = [False] if show else [True, False]
         for i, headless in enumerate(modes):
-            browser = launch(pw, headless)
+            try:
+                browser = launch(pw, headless)
+            except Exception as e:
+                log(str(e)); return 1
             page = browser.new_context(viewport={"width": 1200, "height": 900}).new_page()
             try:
                 cur = api_get(page)
@@ -238,7 +247,7 @@ def main():
                 browser.close()
                 return 0
             except Exception as e:
-                log(f"{'hidden' if headless else 'window'} Edge failed: {e}")
+                log(f"{'hidden' if headless else 'window'} browser failed: {e}")
                 if i + 1 == len(modes):
                     try:
                         status = {"fetchedAt": dt.datetime.now(SGT).isoformat(timespec="seconds"), "ok": False,
